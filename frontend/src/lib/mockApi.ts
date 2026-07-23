@@ -1,98 +1,74 @@
-import seedData from './patients.seed.json';
+/**
+ * mockApi.ts
+ * Client-side demo/offline fallback.
+ *
+ * All demo patient seed data has been removed. The mock layer now only handles:
+ *   - OTP send/verify (returns devOtp so the flow can be tested without SMS)
+ *   - Authenticated endpoints for the currently logged-in user using data they
+ *     create themselves (records, appointments, share tokens stored in localStorage)
+ *
+ * If the real backend is reachable this file is never called.
+ */
 
-export interface DemoUser {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  abhaId: string;
-  gender: string;
-  dateOfBirth: string;
-  address: string;
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function getActiveUserId(currentToken?: string | null): string {
+  if (currentToken && currentToken.startsWith('mock-token-')) {
+    return currentToken.replace('mock-token-', '');
+  }
+  return localStorage.getItem('mock_user_id') || 'unknown';
 }
 
-const DEMO_PATIENTS: DemoUser[] = seedData.patients.map((p: any) => ({
-  id: p.id,
-  name: p.name,
-  email: `${p.id.toLowerCase()}@example.com`,
-  phone: p.phone.replace(/x/g, '0'),
-  abhaId: p.abhaId,
-  gender: p.gender,
-  dateOfBirth: `${new Date().getFullYear() - p.age}-01-01`,
-  address: p.location,
-}));
+function getActiveUser(userId: string) {
+  try {
+    const stored = localStorage.getItem(`mock_profile_${userId}`);
+    if (stored) return JSON.parse(stored);
+  } catch (_) {}
+  return null;
+}
 
-// Default demo user if credentials match none
-const DEFAULT_USER = DEMO_PATIENTS[0]; // Suresh Rao
+// ─────────────────────────────────────────────────────────────────────────────
 
-export async function handleMockRequest(endpoint: string, options: any = {}, currentToken?: string | null) {
+export async function handleMockRequest(
+  endpoint: string,
+  options: any = {},
+  currentToken?: string | null,
+) {
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body ? JSON.parse(options.body) : {};
 
-  console.log(`[Demo Mode Mock] ${method} ${endpoint}`, body);
+  console.log(`[Mock Fallback] ${method} ${endpoint}`);
 
-  // 1. AUTH: Login (Phone / Password) or ABHA Login
+  // ── AUTH: Login (phone + password) or ABHA login ──────────────────────────
   if (endpoint.startsWith('/auth/login')) {
-    const inputIdentifier = (body.phone || body.abhaId || '').replace(/[\s+-]/g, '');
-    const found = DEMO_PATIENTS.find(
-      (p) => {
-        const cleanPhone = p.phone.replace(/[\s+-]/g, '');
-        const cleanInput = inputIdentifier;
-        return (
-          cleanPhone === cleanInput ||
-          cleanPhone.endsWith(cleanInput) ||
-          cleanInput.endsWith(cleanPhone) ||
-          p.abhaId === inputIdentifier ||
-          p.abhaId === (body.abhaId || '') ||
-          p.id.toLowerCase() === inputIdentifier.toLowerCase()
-        );
-      }
-    );
-
-    const user = found || DEFAULT_USER;
-    const token = `mock-token-${user.id}`;
-    localStorage.setItem('authToken', token);
-    localStorage.setItem('mock_user_id', user.id);
-
-    return {
-      success: true,
-      message: 'Login successful (Demo Mode)',
-      data: {
-        token,
-        user: { id: user.id, email: user.email, name: user.name, role: 'user' as const },
-      },
-    };
+    // Without backend there is no way to validate credentials.
+    throw new Error('Backend is unavailable. Please check your connection and try again.');
   }
 
-  // 1b. AUTH: Send OTP (mock — accepts phone or ABHA, always succeeds)
+  // ── AUTH: Send OTP ────────────────────────────────────────────────────────
   if (endpoint === '/auth/send-otp') {
     const identifier = (body.identifier || '').replace(/\D/g, '');
+    if (!identifier) throw new Error('Phone number or ABHA ID is required');
 
-    // Find demo user by phone or ABHA
-    const found = DEMO_PATIENTS.find((p) => {
-      const cleanPhone = p.phone.replace(/\D/g, '').slice(-10);
-      const cleanAbha = p.abhaId.replace(/\D/g, '');
-      return cleanPhone === identifier.slice(-10) || cleanAbha === identifier;
-    });
-
-    const user = found || DEFAULT_USER;
-    const cleanPhone = user.phone.replace(/\D/g, '').slice(-10);
+    // In offline mode we cannot look up the user's phone, so we echo back
+    // a fixed dev OTP and use whatever was entered as the phone key.
+    const phoneKey = identifier.slice(-10);
     const mockOtp = '123456';
-    localStorage.setItem(`mock_otp_${cleanPhone}`, mockOtp);
+    localStorage.setItem(`mock_otp_${phoneKey}`, mockOtp);
 
     return {
       success: true,
       message: 'If this number is registered, an OTP has been sent',
       data: {
         expiresIn: 600,
-        phone: cleanPhone,
-        maskedPhone: `XXXXXX${cleanPhone.slice(-4)}`,
-        devOtp: mockOtp,
+        phone: phoneKey,
+        maskedPhone: `XXXXXX${phoneKey.slice(-4)}`,
+        devOtp: mockOtp, // ⚠️ only shown when backend is unreachable
       },
     };
   }
 
-  // 1c. AUTH: Verify OTP (mock)
+  // ── AUTH: Verify OTP ──────────────────────────────────────────────────────
   if (endpoint === '/auth/verify-otp') {
     const phone = (body.phone || '').replace(/\D/g, '').slice(-10);
     const storedOtp = localStorage.getItem(`mock_otp_${phone}`);
@@ -103,193 +79,126 @@ export async function handleMockRequest(endpoint: string, options: any = {}, cur
 
     localStorage.removeItem(`mock_otp_${phone}`);
 
-    // Find demo user by phone
-    const found = DEMO_PATIENTS.find((p) => {
-      const cleanPhone = p.phone.replace(/\D/g, '').slice(-10);
-      return cleanPhone === phone || cleanPhone.endsWith(phone) || phone.endsWith(cleanPhone);
-    });
-    const user = found || DEFAULT_USER;
-    const token = `mock-token-${user.id}`;
+    // Create a minimal stub user for this session
+    const userId = `offline-${phone}`;
+    const stubUser = {
+      id: userId,
+      name: 'You',
+      email: '',
+      phone,
+      role: 'user' as const,
+    };
+
+    localStorage.setItem(`mock_profile_${userId}`, JSON.stringify(stubUser));
+    localStorage.setItem('mock_user_id', userId);
+
+    const token = `mock-token-${userId}`;
     localStorage.setItem('authToken', token);
-    localStorage.setItem('mock_user_id', user.id);
 
     return {
       success: true,
-      message: 'Login successful (Demo Mode)',
-      data: {
-        token,
-        user: { id: user.id, email: user.email, name: user.name, role: 'user' as const, phone: user.phone },
-      },
+      message: 'Signed in (offline mode)',
+      data: { token, user: stubUser },
     };
   }
 
-  // Determine active mock user from token or localStorage
-  let activeUserId = localStorage.getItem('mock_user_id') || 'P001';
-  if (currentToken && currentToken.startsWith('mock-token-')) {
-    activeUserId = currentToken.replace('mock-token-', '');
-  }
+  // ── For all remaining endpoints resolve the active user ───────────────────
+  const activeUserId = getActiveUserId(currentToken);
+  const activeUser = getActiveUser(activeUserId);
 
-  let activeUser = DEMO_PATIENTS.find((p) => p.id === activeUserId) || DEFAULT_USER;
-  let rawPatientData = seedData.patients.find((p: any) => p.id === activeUser.id) || seedData.patients[0];
-
-  // 2. AUTH: Profile
+  // ── AUTH: Profile ─────────────────────────────────────────────────────────
   if (endpoint === '/auth/profile') {
-    return {
-      success: true,
-      data: activeUser,
-    };
+    if (!activeUser) throw new Error('Not authenticated');
+    return { success: true, data: activeUser };
   }
 
-  // 3. RECORDS: List
+  // ── AUTH: Update Profile ──────────────────────────────────────────────────
+  if (endpoint === '/auth/profile' && method === 'PUT') {
+    const updated = { ...(activeUser || {}), ...body };
+    localStorage.setItem(`mock_profile_${activeUserId}`, JSON.stringify(updated));
+    return { success: true, data: updated };
+  }
+
+  // ── RECORDS: List ─────────────────────────────────────────────────────────
   if (endpoint === '/records' && method === 'GET') {
-    const baseRecords = rawPatientData.timeline.map((evt: any, index: number) => ({
-      _id: `rec-${rawPatientData.id}-${index}`,
-      recordType:
-        evt.type === 'DischargeSummary'
-          ? 'discharge_summary'
-          : evt.type === 'DiagnosticReport'
-          ? 'diagnostic_report'
-          : 'visit_summary',
-      title: evt.summary || evt.type,
-      description: evt.summary,
-      date: evt.date,
-      doctor: {
-        name: evt.doctorName || 'Dr. Manjunath',
-        hospital: evt.facilityName || 'Health Center',
-      },
-      diagnosis: evt.diagnosis ? evt.diagnosis.join(', ') : '',
-      medicines: evt.prescriptions
-        ? evt.prescriptions.map((p: string) => ({ name: p, dosage: 'As prescribed', frequency: 'OD', duration: '5 days' }))
-        : [],
-      labTests: evt.tests
-        ? evt.tests.map((t: any) => ({ testName: t.name, result: t.value, normalRange: '', unit: '' }))
-        : [],
-    }));
-
-    // Add local uploaded records if any
-    const localCustomRecords = JSON.parse(localStorage.getItem(`custom_records_${activeUser.id}`) || '[]');
-
-    return {
-      success: true,
-      data: [...localCustomRecords, ...baseRecords],
-    };
+    const records = JSON.parse(localStorage.getItem(`custom_records_${activeUserId}`) || '[]');
+    return { success: true, data: records };
   }
 
-  // 4. RECORDS: Create
+  // ── RECORDS: Create ───────────────────────────────────────────────────────
   if (endpoint === '/records' && method === 'POST') {
     const newRecord = {
-      _id: `rec-custom-${Date.now()}`,
+      _id: `rec-${Date.now()}`,
       recordType: body.recordType || 'visit_summary',
-      title: body.title || 'Uploaded Medical Record',
+      title: body.title || 'Medical Record',
       description: body.description || '',
       date: body.date || new Date().toISOString(),
-      doctor: body.doctor || { name: 'Self Uploaded', hospital: 'Personal' },
+      doctor: body.doctor || { name: 'Unknown', hospital: 'Unknown' },
     };
-
-    const existing = JSON.parse(localStorage.getItem(`custom_records_${activeUser.id}`) || '[]');
-    localStorage.setItem(`custom_records_${activeUser.id}`, JSON.stringify([newRecord, ...existing]));
-
-    return {
-      success: true,
-      message: 'Record created (Demo Mode)',
-      data: newRecord,
-    };
+    const existing = JSON.parse(localStorage.getItem(`custom_records_${activeUserId}`) || '[]');
+    localStorage.setItem(`custom_records_${activeUserId}`, JSON.stringify([newRecord, ...existing]));
+    return { success: true, message: 'Record created (offline)', data: newRecord };
   }
 
-  // 5. APPOINTMENTS: List
+  // ── RECORDS: Delete ───────────────────────────────────────────────────────
+  if (endpoint.startsWith('/records/') && method === 'DELETE') {
+    const id = endpoint.replace('/records/', '');
+    const existing = JSON.parse(localStorage.getItem(`custom_records_${activeUserId}`) || '[]');
+    const filtered = existing.filter((r: any) => r._id !== id);
+    localStorage.setItem(`custom_records_${activeUserId}`, JSON.stringify(filtered));
+    return { success: true, message: 'Record deleted (offline)' };
+  }
+
+  // ── APPOINTMENTS: List ────────────────────────────────────────────────────
   if (endpoint === '/appointments' && method === 'GET') {
-    const baseAppointments = [
-      {
-        _id: 'apt-1',
-        appointmentDate: new Date(Date.now() + 86400000 * 2).toISOString(),
-        doctor: 'Dr. Anita Desai (Cardiology)',
-        reason: 'Regular Follow-up',
-        status: 'scheduled',
-      },
-      {
-        _id: 'apt-2',
-        appointmentDate: new Date(Date.now() - 86400000 * 10).toISOString(),
-        doctor: 'Dr. Manjunath (General Medicine)',
-        reason: 'Routine Health Checkup',
-        status: 'completed',
-      },
-    ];
-
-    const localApts = JSON.parse(localStorage.getItem(`custom_apts_${activeUser.id}`) || '[]');
-
-    return {
-      success: true,
-      data: [...localApts, ...baseAppointments],
-    };
+    const apts = JSON.parse(localStorage.getItem(`custom_apts_${activeUserId}`) || '[]');
+    return { success: true, data: apts };
   }
 
-  // 6. APPOINTMENTS: Create
+  // ── APPOINTMENTS: Create ──────────────────────────────────────────────────
   if (endpoint === '/appointments' && method === 'POST') {
     const newApt = {
       _id: `apt-${Date.now()}`,
       appointmentDate: body.appointmentDate || new Date().toISOString(),
-      doctor: body.doctor || 'Dr. HealthConnect Specialist',
+      doctor: body.doctor || 'Doctor',
       reason: body.reason || 'Consultation',
+      consultationType: body.consultationType || 'in-person',
       status: 'scheduled',
     };
-
-    const existing = JSON.parse(localStorage.getItem(`custom_apts_${activeUser.id}`) || '[]');
-    localStorage.setItem(`custom_apts_${activeUser.id}`, JSON.stringify([newApt, ...existing]));
-
-    return {
-      success: true,
-      message: 'Appointment booked (Demo Mode)',
-      data: newApt,
-    };
+    const existing = JSON.parse(localStorage.getItem(`custom_apts_${activeUserId}`) || '[]');
+    localStorage.setItem(`custom_apts_${activeUserId}`, JSON.stringify([newApt, ...existing]));
+    return { success: true, message: 'Appointment booked (offline)', data: newApt };
   }
 
-  // 7. ABHA: Status
+  // ── ABHA: Status ──────────────────────────────────────────────────────────
   if (endpoint === '/abha/status') {
     return {
       success: true,
-      data: {
-        isLinked: true,
-        abhaId: activeUser.abhaId,
-        user: activeUser,
-      },
+      data: { isLinked: false, abhaId: null, user: activeUser },
     };
   }
 
-  // 8. SHARE: Generate
+  // ── SHARE: Generate ───────────────────────────────────────────────────────
   if (endpoint === '/share/generate') {
-    const token = `share-${Math.random().toString(36).substring(2, 10)}`;
+    const shareToken = `share-${Math.random().toString(36).substring(2, 10)}`;
     const expiresAt = new Date(Date.now() + (body.expiryHours || 24) * 3600000).toISOString();
-    const shareUrl = `${window.location.origin}/share/${token}`;
-
-    const shareInfo = {
-      token,
-      shareUrl,
-      expiresAt,
-      userId: activeUser.id,
-      recordId: body.recordId || null,
-    };
-
-    localStorage.setItem(`share_token_${token}`, JSON.stringify(shareInfo));
-
-    return {
-      success: true,
-      data: shareInfo,
-    };
+    const shareUrl = `${window.location.origin}/share/${shareToken}`;
+    const shareInfo = { token: shareToken, shareUrl, expiresAt, userId: activeUserId, recordId: body.recordId || null };
+    localStorage.setItem(`share_token_${shareToken}`, JSON.stringify(shareInfo));
+    return { success: true, data: shareInfo };
   }
 
-  // 9. SHARE: List active tokens
+  // ── SHARE: List tokens ────────────────────────────────────────────────────
   if (endpoint === '/share/my-tokens' && method === 'GET') {
-    // Collect all share tokens stored by the generate mock
     const tokens: any[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && key.startsWith('share_token_')) {
+      if (key?.startsWith('share_token_')) {
         try {
           const parsed = JSON.parse(localStorage.getItem(key) || '{}');
-          // Only return tokens belonging to the active user that haven't expired
-          if (parsed.userId === activeUser.id && new Date(parsed.expiresAt) > new Date()) {
+          if (parsed.userId === activeUserId && new Date(parsed.expiresAt) > new Date()) {
             tokens.push({
-              id: parsed.token,           // use token string as id in demo mode
+              id: parsed.token,
               token: parsed.token,
               shareUrl: parsed.shareUrl,
               label: parsed.recordId ? 'Specific Record Share' : 'Medical History QR',
@@ -298,86 +207,42 @@ export async function handleMockRequest(endpoint: string, options: any = {}, cur
               createdAt: new Date().toISOString(),
             });
           }
-        } catch (_) {
-          // skip malformed entries
-        }
+        } catch (_) {}
       }
     }
     return { success: true, data: tokens };
   }
 
-  // 10. SHARE: Revoke token
+  // ── SHARE: Revoke ─────────────────────────────────────────────────────────
   if (endpoint.startsWith('/share/') && method === 'DELETE') {
-    const tokenId = endpoint.replace('/share/', '');
-    localStorage.removeItem(`share_token_${tokenId}`);
+    localStorage.removeItem(`share_token_${endpoint.replace('/share/', '')}`);
     return { success: true, message: 'Token revoked' };
   }
 
-  // 11. SHARE: Public Timeline
+  // ── SHARE: Public Timeline ────────────────────────────────────────────────
   if (endpoint.startsWith('/share/public/')) {
-    const token = endpoint.replace('/share/public/', '');
-    const savedToken = localStorage.getItem(`share_token_${token}`);
-    let targetUser = activeUser;
-    let targetPatientData = rawPatientData;
-    let singleRecordId: string | null = null;
+    const shareToken = endpoint.replace('/share/public/', '');
+    const saved = localStorage.getItem(`share_token_${shareToken}`);
+    if (!saved) throw new Error('Share link not found or expired');
 
-    if (savedToken) {
-      const parsed = JSON.parse(savedToken);
-      singleRecordId = parsed.recordId;
-      const match = DEMO_PATIENTS.find((p) => p.id === parsed.userId);
-      if (match) {
-        targetUser = match;
-        targetPatientData = seedData.patients.find((p: any) => p.id === match.id) || seedData.patients[0];
-      }
-    }
-
-    let timeline = targetPatientData.timeline.map((evt: any, index: number) => ({
-      id: `rec-${targetPatientData.id}-${index}`,
-      type:
-        evt.type === 'DischargeSummary'
-          ? 'discharge_summary'
-          : evt.type === 'DiagnosticReport'
-          ? 'diagnostic_report'
-          : 'visit_summary',
-      title: evt.summary || evt.type,
-      description: evt.summary,
-      date: evt.date,
-      doctor: {
-        name: evt.doctorName || 'Dr. Manjunath',
-        hospital: evt.facilityName || 'Health Center',
-      },
-      diagnosis: evt.diagnosis ? evt.diagnosis.join(', ') : '',
-      medicines: evt.prescriptions
-        ? evt.prescriptions.map((p: string) => ({ name: p, dosage: 'As prescribed', frequency: 'OD', duration: '5 days' }))
-        : [],
-      labTests: evt.tests
-        ? evt.tests.map((t: any) => ({ testName: t.name, result: t.value, normalRange: '', unit: '' }))
-        : [],
-    }));
-
-    if (singleRecordId) {
-      timeline = timeline.filter((t: any) => t.id === singleRecordId);
-    }
+    const parsed = JSON.parse(saved);
+    const ownerProfile = getActiveUser(parsed.userId);
+    let records = JSON.parse(localStorage.getItem(`custom_records_${parsed.userId}`) || '[]');
+    if (parsed.recordId) records = records.filter((r: any) => r._id === parsed.recordId);
 
     return {
       success: true,
       data: {
-        patient: {
-          name: targetUser.name,
-          gender: targetUser.gender,
-          dateOfBirth: targetUser.dateOfBirth,
-          abhaId: targetUser.abhaId,
-        },
-        recordCount: timeline.length,
-        timeline,
-        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        patient: ownerProfile
+          ? { name: ownerProfile.name, gender: ownerProfile.gender, dateOfBirth: ownerProfile.dateOfBirth }
+          : { name: 'Patient' },
+        recordCount: records.length,
+        timeline: records,
+        expiresAt: parsed.expiresAt,
       },
     };
   }
 
-  // Fallback for any unhandled mock request
-  return {
-    success: true,
-    data: [],
-  };
+  // ── Fallback ──────────────────────────────────────────────────────────────
+  return { success: true, data: [] };
 }

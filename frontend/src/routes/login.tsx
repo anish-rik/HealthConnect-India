@@ -346,13 +346,6 @@ function LoginPage() {
             </a>
           </div>
         </div>
-
-        {/* Demo hint below card */}
-        <div className="mt-4 p-3 rounded-xl bg-card/80 border border-border text-xs text-muted-foreground text-center leading-relaxed">
-          <strong>Demo accounts</strong> (OTP: <code className="font-mono">123456</code>)<br />
-          📱 9800000001 &nbsp;·&nbsp; 9900000022 &nbsp;·&nbsp; 9700000033<br />
-          🪪 ABHA: 412356789012 &nbsp;·&nbsp; 418733442211
-        </div>
       </div>
     </div>
   );

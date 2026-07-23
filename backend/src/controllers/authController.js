@@ -170,7 +170,7 @@ const loginAbha = async (req, res) => {
  * Accepts either a 10-digit phone number OR a 12-14 digit ABHA number.
  * Looks up the registered mobile, sends a 6-digit OTP to it.
  *
- * Body: { identifier: "9876543210" }  OR  { identifier: "412356789012" }
+ * Body: { identifier: "9876543210" }  OR  { identifier: "<14-digit ABHA ID>" }
  * Response includes `phone` (masked) so the UI can show "OTP sent to ******3210".
  */
 const sendOtpController = async (req, res) => {

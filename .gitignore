@@ -43,3 +43,6 @@ Thumbs.db
 
 # Uploaded health record files
 backend/uploads/
+
+# Test coverage
+coverage/

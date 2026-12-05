@@ -6,21 +6,20 @@ services:
     rootDir: backend
     buildCommand: npm install
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 10000
       - key: FRONTEND_URL
-        sync: false # Set this in Render dashboard (your Vercel URL)
+        sync: false # Set to your Vercel URL in the Render dashboard
       - key: MONGODB_URI
-        sync: false # Set this in Render dashboard
+        sync: false # Set in Render dashboard
       - key: DB_NAME
         value: healthconnect-india
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRY
-        value: 7d
+        value: 1d
       - key: LOG_LEVEL
         value: info
       - key: ABHA_CLIENT_ID
@@ -33,11 +32,5 @@ services:
         value: sbx
       - key: ABDM_USE_MOCK
         value: "true"
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        sync: false
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASS
-        sync: false
+      - key: FAST2SMS_API_KEY
+        sync: false # Set in Render dashboard if you want real SMS OTPs

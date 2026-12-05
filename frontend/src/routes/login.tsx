@@ -36,7 +36,6 @@ function LoginPage() {
   const [inputError, setInputError] = useState("");
 
   // Step 2
-  const [otpPhone, setOtpPhone] = useState(""); // actual phone OTP is keyed to
   const [maskedPhone, setMaskedPhone] = useState(""); // e.g. XXXXXX3210
   const [otp, setOtp] = useState("");
   const [devOtp, setDevOtp] = useState<string | null>(null);
@@ -92,15 +91,7 @@ function LoginPage() {
     try {
       const result = await sendLoginOtp(identifier);
 
-      if (!result.phone) {
-        // Server didn't return a phone — identifier not registered
-        setError("No account found for this phone number or ABHA ID.");
-        setIsLoading(false);
-        return;
-      }
-
-      setOtpPhone(result.phone);
-      setMaskedPhone(result.maskedPhone || `XXXXXX${result.phone.slice(-4)}`);
+      setMaskedPhone(result.maskedPhone || `XXXXXX${identifier.slice(-4)}`);
       if (result.devOtp) setDevOtp(result.devOtp);
       setStep("enter_otp");
       startCooldown();
@@ -123,7 +114,7 @@ function LoginPage() {
 
     setIsLoading(true);
     try {
-      await loginPhoneOtp(otpPhone, otp);
+      await loginPhoneOtp(identifier, otp);
       navigate({ to: "/dashboard" });
     } catch (err: any) {
       setError(err.message || "Incorrect OTP. Please try again.");

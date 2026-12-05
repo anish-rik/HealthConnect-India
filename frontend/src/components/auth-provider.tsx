@@ -1,55 +1,45 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { apiClient } from "@/lib/apiClient";
-
-interface User {
-  id: string;
-  email: string;
-  name: string;
-  role: "user" | "doctor" | "admin";
-  phone?: string;
-  dateOfBirth?: string;
-  gender?: string;
-  language?: string;
-}
+import { useQueryClient } from "@tanstack/react-query";
+import { apiClient, type UserData } from "@/lib/apiClient";
 
 interface AuthContextType {
-  user: User | null;
+  user: UserData | null;
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  register: (data: any) => Promise<void>;
+  register: (data: Record<string, string>) => Promise<void>;
   login: (phone: string, password: string) => Promise<void>;
   loginAbha: (abhaId: string, password: string) => Promise<void>;
-  /** Step 1 – request OTP to be sent to phone */
-  sendLoginOtp: (identifier: string) => Promise<{ phone?: string; maskedPhone?: string; devOtp?: string }>;
-  /** Step 2 – verify OTP and sign in */
-  loginPhoneOtp: (phone: string, otp: string) => Promise<void>;
+  sendLoginOtp: (identifier: string) => Promise<{ maskedPhone?: string; devOtp?: string }>;
+  loginPhoneOtp: (identifier: string, otp: string) => Promise<void>;
   logout: () => void;
-  updateProfile: (data: any) => Promise<void>;
+  updateProfile: (data: Partial<UserData>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<UserData | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
 
-  // Initialize from localStorage
+  // Initialise from localStorage on mount
   useEffect(() => {
     const savedToken = localStorage.getItem("authToken");
     if (savedToken) {
       apiClient.setToken(savedToken);
       setToken(savedToken);
 
-      // Fetch user profile
       apiClient.auth
         .getProfile()
         .then((res) => {
-          setUser(res.data);
+          if (res.data) setUser(res.data);
         })
         .catch(() => {
+          // Clear both localStorage AND apiClient internal token
           localStorage.removeItem("authToken");
+          apiClient.removeToken();
           setToken(null);
         })
         .finally(() => setIsLoading(false));
@@ -58,10 +48,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const register = async (data: any) => {
+  const register = async (data: Record<string, string>) => {
     const res = await apiClient.auth.register(data);
-    const { token: newToken, user: newUser } = res.data;
-
+    const { token: newToken, user: newUser } = res.data!;
     apiClient.setToken(newToken);
     setToken(newToken);
     setUser(newUser);
@@ -69,8 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (phone: string, password: string) => {
     const res = await apiClient.auth.login({ phone, password });
-    const { token: newToken, user: newUser } = res.data;
-
+    const { token: newToken, user: newUser } = res.data!;
     apiClient.setToken(newToken);
     setToken(newToken);
     setUser(newUser);
@@ -78,28 +66,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginAbha = async (abhaId: string, password: string) => {
     const res = await apiClient.auth.loginAbha({ abhaId, password });
-    const { token: newToken, user: newUser } = res.data;
-
+    const { token: newToken, user: newUser } = res.data!;
     apiClient.setToken(newToken);
     setToken(newToken);
     setUser(newUser);
   };
 
-  /** Step 1: ask server to SMS an OTP to the registered phone for this identifier */
-  const sendLoginOtp = async (identifier: string): Promise<{ phone?: string; maskedPhone?: string; devOtp?: string }> => {
+  const sendLoginOtp = async (
+    identifier: string,
+  ): Promise<{ maskedPhone?: string; devOtp?: string }> => {
     const res = await apiClient.auth.sendOtp(identifier);
     return {
-      phone: res.data?.phone,
       maskedPhone: res.data?.maskedPhone,
       devOtp: res.data?.devOtp,
     };
   };
 
-  /** Step 2: verify the OTP and log the user in */
-  const loginPhoneOtp = async (phone: string, otp: string) => {
-    const res = await apiClient.auth.verifyOtp(phone, otp);
-    const { token: newToken, user: newUser } = res.data;
-
+  const loginPhoneOtp = async (identifier: string, otp: string) => {
+    const res = await apiClient.auth.verifyOtp(identifier, otp);
+    const { token: newToken, user: newUser } = res.data!;
     apiClient.setToken(newToken);
     setToken(newToken);
     setUser(newUser);
@@ -109,12 +94,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     apiClient.removeToken();
     setToken(null);
     setUser(null);
-    localStorage.removeItem("authToken");
+    // Clear all React Query cache so stale data doesn't appear after re-login
+    queryClient.clear();
   };
 
-  const updateProfile = async (data: any) => {
+  const updateProfile = async (data: Partial<UserData>) => {
     const res = await apiClient.auth.updateProfile(data);
-    setUser(res.data);
+    if (res.data) setUser(res.data);
   };
 
   return (

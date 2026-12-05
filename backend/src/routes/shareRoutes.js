@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const {
   generateShareToken,
   listMyTokens,
@@ -9,8 +10,17 @@ const { authenticateToken } = require('../middleware/auth');
 
 const router = express.Router();
 
+// Per-IP rate limit for public share endpoint (30 requests/min)
+const publicShareLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many requests, please slow down' },
+});
+
 // ── Public route (no auth) ──────────────────────────────────────────────────
-router.get('/public/:token', getPublicTimeline);
+router.get('/public/:token', publicShareLimiter, getPublicTimeline);
 
 // ── Authenticated routes ────────────────────────────────────────────────────
 router.post('/generate', authenticateToken, generateShareToken);

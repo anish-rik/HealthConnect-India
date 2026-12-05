@@ -31,8 +31,7 @@ const validateRegister = [
   body('email')
     .trim()
     .isEmail()
-    .withMessage('Valid email is required')
-    .normalizeEmail(),
+    .withMessage('Valid email is required'),
   body('phone')
     .trim()
     .notEmpty()
@@ -40,8 +39,10 @@ const validateRegister = [
     .matches(/^\d{10}$/)
     .withMessage('Phone must be a 10-digit Indian number'),
   body('password')
-    .isLength({ min: 6 })
-    .withMessage('Password must be at least 6 characters'),
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters')
+    .matches(/(?=.*[a-zA-Z])(?=.*[0-9])/)
+    .withMessage('Password must contain at least one letter and one number'),
   body('confirmPassword')
     .custom((value, { req }) => value === req.body.password)
     .withMessage('Passwords do not match'),
@@ -151,12 +152,12 @@ const validateSendOtp = [
 ];
 
 const validateVerifyOtp = [
-  body('phone')
+  body('identifier')
     .trim()
     .notEmpty()
-    .withMessage('Phone number is required')
-    .matches(/^\d{10}$/)
-    .withMessage('Phone must be a 10-digit Indian number'),
+    .withMessage('Identifier is required')
+    .matches(/^\d{10}$|^\d{12,14}$/)
+    .withMessage('Enter a valid 10-digit phone number or 12-14 digit ABHA ID'),
   body('otp')
     .trim()
     .notEmpty()

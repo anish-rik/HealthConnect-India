@@ -6,6 +6,7 @@ const {
   updateRecord,
   deleteRecord,
   shareRecord,
+  downloadAttachment,
 } = require('../controllers/recordsController');
 const { authenticateToken } = require('../middleware/auth');
 const upload = require('../middleware/upload');
@@ -27,5 +28,8 @@ router.delete('/:id', validateMongoId, deleteRecord);
 
 // Share record
 router.post('/:id/share', validateMongoId, shareRecord);
+
+// Authenticated file download (replaces public /uploads static route)
+router.get('/:id/attachments/:filename', validateMongoId, downloadAttachment);
 
 module.exports = router;

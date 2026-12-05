@@ -11,10 +11,18 @@ const DEMO_ABHA_ID = '91-7825-6034-9180';
 const DEMO_ABHA_RAW = '91782560349180'; // digits only (14)
 
 async function createDemoData() {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('✗ Refusing to run create_demo.js in NODE_ENV=production.');
+    process.exit(1);
+  }
+
+  const mongoUri = process.env.MONGODB_URI;
+  if (!mongoUri) {
+    console.error('✗ MONGODB_URI environment variable is required. Set it in .env or export it before running this script.');
+    process.exit(1);
+  }
+
   try {
-    const mongoUri =
-      process.env.MONGODB_URI ||
-      'mongodb+srv://HealthConnect:IPW_2026_NEON_VECTOR@cluster0.z6y6epw.mongodb.net/healthconnect-india?appName=Cluster0';
     await mongoose.connect(mongoUri, {
       serverSelectionTimeoutMS: 10000,
     });

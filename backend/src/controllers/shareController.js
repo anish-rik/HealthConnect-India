@@ -5,7 +5,6 @@ const { sendErrorResponse, sendSuccessResponse } = require('../utils/helpers');
 
 /**
  * POST /api/share/generate
- * Authenticated — creates a share token for the logged-in user's records.
  */
 const generateShareToken = async (req, res) => {
   try {
@@ -14,6 +13,14 @@ const generateShareToken = async (req, res) => {
     // Cap expiry to 7 days max
     const hours = Math.min(Math.max(Number(expiryHours) || 24, 1), 168);
     const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+
+    // If a specific record is requested, confirm it belongs to this user
+    if (recordId) {
+      const record = await HealthRecord.findById(recordId).select('userId');
+      if (!record || record.userId.toString() !== req.user.id) {
+        return sendErrorResponse(res, 403, 'Record not found or access denied');
+      }
+    }
 
     const shareToken = new ShareToken({
       userId: req.user.id,
@@ -24,7 +31,6 @@ const generateShareToken = async (req, res) => {
 
     await shareToken.save();
 
-    // Build the shareable URL — frontend will serve this
     const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
     const shareUrl = `${frontendUrl}/share/${shareToken.token}`;
 
@@ -42,7 +48,6 @@ const generateShareToken = async (req, res) => {
 
 /**
  * GET /api/share/my-tokens
- * Authenticated — list all active share tokens for the logged-in user.
  */
 const listMyTokens = async (req, res) => {
   try {
@@ -72,7 +77,6 @@ const listMyTokens = async (req, res) => {
 
 /**
  * DELETE /api/share/:tokenId
- * Authenticated — revoke a share token.
  */
 const revokeShareToken = async (req, res) => {
   try {
@@ -99,27 +103,31 @@ const revokeShareToken = async (req, res) => {
 
 /**
  * GET /api/share/public/:token
- * PUBLIC (no auth) — returns the patient's timeline + basic info.
+ * PUBLIC (no auth) — returns masked patient info and health timeline.
  */
 const getPublicTimeline = async (req, res) => {
   try {
     const { token } = req.params;
 
-    const shareToken = await ShareToken.findOne({
-      token,
-      isActive: true,
-      expiresAt: { $gt: new Date() },
-    });
+    // Atomic find-and-increment to avoid read-modify-write race on accessCount
+    const shareToken = await ShareToken.findOneAndUpdate(
+      {
+        token,
+        isActive: true,
+        expiresAt: { $gt: new Date() },
+      },
+      {
+        $inc: { accessCount: 1 },
+        $set: { lastAccessedAt: new Date() },
+      },
+      { new: true }
+    );
 
     if (!shareToken) {
       return sendErrorResponse(res, 404, 'This link has expired or is invalid');
     }
 
-    // Increment access counter
-    shareToken.accessCount += 1;
-    await shareToken.save();
-
-    // Fetch user info (limited fields)
+    // Limited fields — ABHA and DOB are masked below
     const user = await User.findById(shareToken.userId).select(
       'name gender dateOfBirth abhaId'
     );
@@ -128,37 +136,44 @@ const getPublicTimeline = async (req, res) => {
       return sendErrorResponse(res, 404, 'Patient not found');
     }
 
-    // Fetch health records
     let recordsQuery = { userId: shareToken.userId };
     if (shareToken.recordId) {
       recordsQuery = { _id: shareToken.recordId, userId: shareToken.userId };
     }
 
-    // Fetch records, sorted chronologically
-    const records = await HealthRecord.find(recordsQuery)
-      .sort({ date: -1 })
-      .lean();
+    const records = await HealthRecord.find(recordsQuery).sort({ date: -1 }).lean();
 
-    // Build timeline-friendly response
     const timeline = records.map((r) => ({
-      id: r._id,
-      type: r.recordType,
-      title: r.title,
-      description: r.description,
-      date: r.date,
-      doctor: r.doctor,
-      diagnosis: r.diagnosis,
+      id:            r._id,
+      type:          r.recordType,
+      title:         r.title,
+      description:   r.description,
+      date:          r.date,
+      doctor:        r.doctor,
+      diagnosis:     r.diagnosis,
       treatmentPlan: r.treatmentPlan,
-      medicines: r.medicines,
-      labTests: r.labTests,
+      medicines:     r.medicines,
+      labTests:      r.labTests,
     }));
+
+    // Calculate age from DOB instead of returning the raw date
+    let age = null;
+    if (user.dateOfBirth) {
+      const diff = Date.now() - new Date(user.dateOfBirth).getTime();
+      age = Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
+    }
+
+    // Mask ABHA: show only last 4 digits
+    const maskedAbha = user.abhaId
+      ? `XXXXXXXXXX${user.abhaId.slice(-4)}`
+      : null;
 
     return sendSuccessResponse(res, 200, 'Timeline retrieved', {
       patient: {
-        name: user.name,
-        gender: user.gender,
-        dateOfBirth: user.dateOfBirth,
-        abhaId: user.abhaId,
+        name:    user.name,
+        gender:  user.gender,
+        age,
+        abhaId:  maskedAbha,
       },
       recordCount: timeline.length,
       timeline,

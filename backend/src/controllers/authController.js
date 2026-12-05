@@ -1,12 +1,20 @@
 const User = require('../models/User');
-const { generateToken, sendErrorResponse, sendSuccessResponse, validateEmail, validatePhoneNumber, storeOtp, verifyOtp } = require('../utils/helpers');
+const {
+  generateToken,
+  sendErrorResponse,
+  sendSuccessResponse,
+  validateEmail,
+  validatePhoneNumber,
+  storeOtp,
+  verifyOtp,
+  isOtpRateLimited,
+} = require('../utils/helpers');
 const { generateOtp, sendOtp } = require('../services/smsService');
 
 const register = async (req, res) => {
   try {
     const { name, email, phone, password, confirmPassword, language } = req.body;
 
-    // Validation
     if (!name || !email || !phone || !password) {
       return sendErrorResponse(res, 400, 'All fields are required');
     }
@@ -23,13 +31,12 @@ const register = async (req, res) => {
       return sendErrorResponse(res, 400, 'Invalid phone number');
     }
 
-    // Check if user already exists
     const existingUser = await User.findOne({ $or: [{ email }, { phone }] });
     if (existingUser) {
-      return sendErrorResponse(res, 409, 'User already exists');
+      // Generic message — do not reveal which field is taken
+      return sendErrorResponse(res, 409, 'Account could not be created with these details');
     }
 
-    // Create new user
     const user = new User({
       name,
       email,
@@ -40,7 +47,6 @@ const register = async (req, res) => {
 
     await user.save();
 
-    // Generate token
     const token = generateToken(user);
 
     return sendSuccessResponse(res, 201, 'User registered successfully', {
@@ -61,23 +67,19 @@ const login = async (req, res) => {
       return sendErrorResponse(res, 400, 'Phone number and password are required');
     }
 
-    // Find user by phone
     const user = await User.findOne({ phone }).select('+password');
     if (!user) {
       return sendErrorResponse(res, 401, 'Invalid credentials');
     }
 
-    // Compare password
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
       return sendErrorResponse(res, 401, 'Invalid credentials');
     }
 
-    // Update last login
     user.lastLogin = new Date();
     await user.save();
 
-    // Generate token
     const token = generateToken(user);
 
     return sendSuccessResponse(res, 200, 'Login successful', {
@@ -106,17 +108,17 @@ const getProfile = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const { name, phone, dateOfBirth, gender, address, language } = req.body;
+    // phone is intentionally excluded — changing phone requires OTP re-verification
+    const { name, dateOfBirth, gender, address, language } = req.body;
 
     const updateData = {};
     if (name) updateData.name = name;
-    if (phone) updateData.phone = phone;
     if (dateOfBirth) updateData.dateOfBirth = dateOfBirth;
     if (gender) updateData.gender = gender;
     if (address) updateData.address = address;
     if (language) updateData.language = language;
 
-    const user = await User.findByIdAndUpdate(req.user.id, updateData, { new: true });
+    const user = await User.findByIdAndUpdate(req.user.id, updateData, { new: true }).select('-password');
 
     return sendSuccessResponse(res, 200, 'Profile updated successfully', user);
   } catch (error) {
@@ -133,26 +135,21 @@ const loginAbha = async (req, res) => {
       return sendErrorResponse(res, 400, 'ABHA ID and password are required');
     }
 
-    // Clean ABHA ID (remove hyphens)
     const cleanAbhaId = abhaId.replace(/\D/g, '');
 
-    // Find user by ABHA ID
     const user = await User.findOne({ abhaId: cleanAbhaId }).select('+password');
     if (!user) {
       return sendErrorResponse(res, 401, 'Invalid ABHA ID or password');
     }
 
-    // Compare password
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
       return sendErrorResponse(res, 401, 'Invalid ABHA ID or password');
     }
 
-    // Update last login
     user.lastLogin = new Date();
     await user.save();
 
-    // Generate token
     const token = generateToken(user);
 
     return sendSuccessResponse(res, 200, 'Login successful', {
@@ -167,11 +164,16 @@ const loginAbha = async (req, res) => {
 
 /**
  * POST /auth/send-otp
- * Accepts either a 10-digit phone number OR a 12-14 digit ABHA number.
- * Looks up the registered mobile, sends a 6-digit OTP to it.
+ * Accepts a 10-digit phone number OR 12-14 digit ABHA ID.
  *
- * Body: { identifier: "9876543210" }  OR  { identifier: "<14-digit ABHA ID>" }
- * Response includes `phone` (masked) so the UI can show "OTP sent to ******3210".
+ * Response is identical (shape, status) whether or not the identifier is registered,
+ * to prevent user enumeration.
+ *
+ * Body:    { identifier: "9876543210" }
+ * Returns: { expiresIn: 600, maskedPhone?: "XXXXXX3210" }
+ *   - maskedPhone is only included when caller sent a phone number (not ABHA)
+ *   - devOtp is only included in non-production environments
+ *   - phone is NEVER returned — the client uses the same identifier to verify
  */
 const sendOtpController = async (req, res) => {
   try {
@@ -183,37 +185,55 @@ const sendOtpController = async (req, res) => {
 
     const digits = identifier.replace(/\D/g, '');
 
-    let user = null;
+    let isPhoneInput = false;
 
     if (digits.length === 10) {
-      // Treat as phone number
-      user = await User.findOne({ phone: digits });
+      isPhoneInput = true;
     } else if (digits.length >= 12 && digits.length <= 14) {
-      // Treat as ABHA ID (12 or 14 digits)
-      user = await User.findOne({ abhaId: digits });
+      isPhoneInput = false;
     } else {
       return sendErrorResponse(res, 400, 'Enter a valid 10-digit phone number or 12-14 digit ABHA ID');
     }
 
     const responsePayload = { expiresIn: 600 };
 
+    // Uniform response — same shape for found and not-found
+    const user = isPhoneInput
+      ? await User.findOne({ phone: digits })
+      : await User.findOne({ abhaId: digits });
+
     if (user) {
       const cleanPhone = user.phone.replace(/\D/g, '').slice(-10);
+
+      // Per-phone rate limiting (max 5 sends per hour)
+      if (isOtpRateLimited(cleanPhone)) {
+        // Return same 200 shape to avoid confirming the phone exists
+        return sendSuccessResponse(res, 200, 'If this number is registered, an OTP has been sent', responsePayload);
+      }
+
       const otp = generateOtp();
       storeOtp(cleanPhone, otp);
 
       const result = await sendOtp(cleanPhone, otp);
 
-      // Return masked phone so UI can show "OTP sent to ******3210"
-      responsePayload.maskedPhone = `XXXXXX${cleanPhone.slice(-4)}`;
-      responsePayload.phone = cleanPhone; // needed by frontend to call verify-otp
+      if (result.noProvider) {
+        // Production with no SMS provider — do not expose OTP, return 503
+        return res.status(503).json({
+          success: false,
+          error: 'OTP service is not configured. Please contact support.',
+        });
+      }
 
-      if (result.devMode) {
-        responsePayload.devOtp = otp; // ⚠️ only when no SMS provider configured
+      // maskedPhone only when caller typed a phone number, not for ABHA lookups
+      if (isPhoneInput) {
+        responsePayload.maskedPhone = `XXXXXX${cleanPhone.slice(-4)}`;
+      }
+
+      // devOtp is only exposed in non-production environments
+      if (result.devMode && process.env.NODE_ENV !== 'production') {
+        responsePayload.devOtp = otp;
       }
     }
-    // No user found — still return 200 with same message to prevent enumeration
-    // but don't include phone/maskedPhone so the UI can gently indicate no match
 
     return sendSuccessResponse(res, 200, 'If this number is registered, an OTP has been sent', responsePayload);
   } catch (error) {
@@ -224,29 +244,38 @@ const sendOtpController = async (req, res) => {
 
 /**
  * POST /auth/verify-otp
- * Verifies the OTP and issues a JWT if correct.
+ * Verifies the OTP and issues a JWT.
  *
- * Body: { phone: "9876543210", otp: "123456" }
+ * Body: { identifier: "9876543210", otp: "123456" }
+ * The client must pass back the same identifier they used in send-otp.
  */
 const verifyOtpLogin = async (req, res) => {
   try {
-    const { phone, otp } = req.body;
+    const { identifier, otp } = req.body;
 
-    if (!phone || !otp) {
-      return sendErrorResponse(res, 400, 'Phone number and OTP are required');
+    if (!identifier || !otp) {
+      return sendErrorResponse(res, 400, 'Identifier and OTP are required');
     }
 
-    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    const digits = identifier.replace(/\D/g, '');
+    let user = null;
 
+    if (digits.length === 10) {
+      user = await User.findOne({ phone: digits });
+    } else if (digits.length >= 12 && digits.length <= 14) {
+      user = await User.findOne({ abhaId: digits });
+    } else {
+      return sendErrorResponse(res, 400, 'Invalid identifier format');
+    }
+
+    if (!user) {
+      return sendErrorResponse(res, 401, 'Invalid credentials');
+    }
+
+    const cleanPhone = user.phone.replace(/\D/g, '').slice(-10);
     const result = verifyOtp(cleanPhone, String(otp));
     if (!result.valid) {
       return sendErrorResponse(res, 401, result.reason);
-    }
-
-    // OTP valid — fetch user and issue JWT
-    const user = await User.findOne({ phone: cleanPhone });
-    if (!user) {
-      return sendErrorResponse(res, 401, 'User not found');
     }
 
     user.lastLogin = new Date();
@@ -255,7 +284,7 @@ const verifyOtpLogin = async (req, res) => {
     const token = generateToken(user);
 
     return sendSuccessResponse(res, 200, 'Login successful', {
-      user: { id: user._id, email: user.email, name: user.name, role: user.role, phone: user.phone },
+      user: { id: user._id, email: user.email, name: user.name, role: user.role },
       token,
     });
   } catch (error) {

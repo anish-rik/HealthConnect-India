@@ -14,6 +14,37 @@ export const Route = createFileRoute("/abha-link")({
   component: ABHALinkPage,
 });
 
+interface AbhaUser {
+  id?: string;
+  name?: string;
+  gender?: string;
+  dateOfBirth?: string;
+}
+
+interface ConsentData {
+  consentId?: string;
+  id?: string;
+  status?: string;
+  abhaConsentStatus?: string;
+}
+
+interface AbhaRecord {
+  id: string;
+  title?: string;
+  type?: string;
+  date?: string;
+  content?: string;
+  description?: string;
+  summary?: string;
+}
+
+interface AbhaStatus {
+  isLinked?: boolean;
+  abhaConsentStatus?: string;
+  consentRequest?: ConsentData;
+  consents?: ConsentData;
+}
+
 function ABHALinkPage() {
   const navigate = useNavigate();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
@@ -24,12 +55,12 @@ function ABHALinkPage() {
   const [isFetchingRecords, setIsFetchingRecords] = useState(false);
   const [verificationResult, setVerificationResult] = useState<{
     exists: boolean;
-    user?: any;
+    user?: AbhaUser;
     error?: string;
   } | null>(null);
-  const [consentRequest, setConsentRequest] = useState(null);
+  const [consentRequest, setConsentRequest] = useState<ConsentData | null>(null);
   const [consentStatus, setConsentStatus] = useState("UNKNOWN");
-  const [records, setRecords] = useState([]);
+  const [records, setRecords] = useState<AbhaRecord[]>([]);
   const [isLinked, setIsLinked] = useState(false);
   const [error, setError] = useState("");
 
@@ -48,9 +79,9 @@ function ABHALinkPage() {
   const loadABHAStatus = async () => {
     try {
       const response = await apiClient.abha.status();
-      const status = response.data || response;
+      const status = (response.data || response) as AbhaStatus;
       setIsLinked(status.isLinked ?? false);
-      setConsentRequest(status.consentRequest || status.consents || null);
+      setConsentRequest((status.consentRequest || status.consents) ?? null);
       setConsentStatus(status.abhaConsentStatus || "UNKNOWN");
     } catch (err) {
       console.error("Failed to load ABHA status", err);
@@ -64,7 +95,7 @@ function ABHALinkPage() {
 
     try {
       const response = await apiClient.abha.getConsentStatus();
-      const data = response.data || response;
+      const data = (response.data || response) as ConsentData;
       setConsentRequest(data);
       setConsentStatus(data.status || "UNKNOWN");
     } catch (err) {
@@ -84,10 +115,10 @@ function ABHALinkPage() {
 
     try {
       const response = await apiClient.abha.verify(abhaNumber);
-      const data = response.data || response;
+      const data = (response.data || response) as AbhaUser;
       setVerificationResult({ exists: true, user: data });
-    } catch (err: any) {
-      setError(err.message || "Failed to verify ABHA number");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to verify ABHA number");
     } finally {
       setIsVerifying(false);
     }
@@ -101,8 +132,8 @@ function ABHALinkPage() {
       await apiClient.abha.link(abhaNumber);
       setIsLinked(true);
       await loadABHAStatus();
-    } catch (err: any) {
-      setError(err.message || "Failed to link ABHA number");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to link ABHA number");
     } finally {
       setIsLinking(false);
     }
@@ -114,11 +145,11 @@ function ABHALinkPage() {
 
     try {
       const response = await apiClient.abha.createConsentRequest();
-      const data = response.data || response;
+      const data = (response.data || response) as ConsentData;
       setConsentRequest(data);
       setConsentStatus(data.status || "PENDING");
-    } catch (err: any) {
-      setError(err.message || "Failed to request ABHA consent");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to request ABHA consent");
     } finally {
       setIsRequestingConsent(false);
     }
@@ -130,10 +161,10 @@ function ABHALinkPage() {
 
     try {
       const response = await apiClient.abha.getHealthRecords();
-      const data = response.data || response;
+      const data = (response.data || response) as { records?: AbhaRecord[] };
       setRecords(data.records || []);
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch health records");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to fetch health records");
     } finally {
       setIsFetchingRecords(false);
     }

@@ -35,13 +35,17 @@ const shareTokenSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    lastAccessedAt: {
+      type: Date,
+    },
   },
   { timestamps: true }
 );
 
-// Auto-expire index: MongoDB will remove docs after expiresAt
+// TTL index — MongoDB removes the doc after expiresAt
+// The unique index on `token` is already created by the `unique: true` field option above;
+// an explicit secondary index would be redundant.
 shareTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-shareTokenSchema.index({ token: 1 });
 shareTokenSchema.index({ userId: 1 });
 
 module.exports = mongoose.model('ShareToken', shareTokenSchema);

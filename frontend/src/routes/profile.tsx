@@ -86,7 +86,8 @@ function ProfilePage() {
     const load = async () => {
       try {
         const res = await apiClient.auth.getProfile();
-        const profile = res.data || res;
+        const profile = res.data;
+        if (!profile) return;
 
         setName(profile.name || "");
         setEmail(profile.email || "");

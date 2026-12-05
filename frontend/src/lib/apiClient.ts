@@ -1,72 +1,140 @@
-import { handleMockRequest } from "./mockApi";
+/**
+ * apiClient.ts
+ *
+ * Thin HTTP client around fetch(). Errors are thrown so callers can handle them.
+ * Mock / demo mode is a separate opt-in (VITE_DEMO_MODE=true) — it is never
+ * activated automatically on network errors.
+ */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+// Fail loudly at build time if VITE_API_URL is missing in production
+const API_BASE_URL: string = (() => {
+  const url = import.meta.env.VITE_API_URL as string | undefined;
+  if (!url && import.meta.env.PROD) {
+    throw new Error(
+      "VITE_API_URL is required in production builds. Set it in your Vercel environment variables.",
+    );
+  }
+  return url || "http://localhost:5001/api";
+})();
+
+export interface ApiResponse<T = unknown> {
+  success: boolean;
+  message?: string;
+  data?: T;
+  error?: string;
+  details?: Array<{ field: string; message: string }>;
+}
+
+export interface UserData {
+  id: string;
+  email: string;
+  name: string;
+  role: "user" | "doctor" | "admin";
+  phone?: string;
+  dateOfBirth?: string;
+  gender?: string;
+  language?: string;
+  abhaId?: string;
+  isVerified?: boolean;
+  address?: string;
+}
+
+export interface RecordData {
+  _id: string;
+  userId: string;
+  recordType: string;
+  title: string;
+  description?: string;
+  date: string;
+  doctor?: { name?: string; qualification?: string; hospital?: string };
+  diagnosis?: string;
+  treatmentPlan?: string;
+  medicines?: Array<{ name: string; dosage?: string; frequency?: string; duration?: string }>;
+  labTests?: Array<{ testName: string; result?: string; normalRange?: string; unit?: string }>;
+  attachments?: Array<{ filename: string; originalName?: string; uploadedAt: string }>;
+  sharedWith?: Array<{ userId: string; accessLevel: string; grantedAt: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppointmentData {
+  _id: string;
+  userId: string | UserData;
+  doctorId: string | UserData;
+  appointmentDate: string;
+  timeSlot: { startTime: string; endTime: string };
+  reason?: string;
+  status: string;
+  consultationType: string;
+  consultationLink?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 class ApiClient {
+  private baseURL: string;
+  private token: string | null;
+
   constructor() {
     this.baseURL = API_BASE_URL;
-    this.token = localStorage.getItem("authToken");
+    // Read from localStorage at construction (module level, once)
+    this.token = typeof localStorage !== "undefined" ? localStorage.getItem("authToken") : null;
   }
 
-  setToken(token) {
+  setToken(token: string): void {
     this.token = token;
     localStorage.setItem("authToken", token);
   }
 
-  removeToken() {
+  removeToken(): void {
     this.token = null;
     localStorage.removeItem("authToken");
   }
 
-  async request(endpoint, options = {}) {
+  private async request<T = unknown>(
+    endpoint: string,
+    options: RequestInit = {},
+  ): Promise<ApiResponse<T>> {
     const url = `${this.baseURL}${endpoint}`;
-    const headers = {
+    const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...options.headers,
+      ...(options.headers as Record<string, string>),
     };
 
     if (this.token) {
       headers.Authorization = `Bearer ${this.token}`;
     }
 
+    const response = await fetch(url, { ...options, headers });
+
+    let body: ApiResponse<T>;
     try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-      });
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        // If HTTP 404/502/503 or backend error on Vercel deployment, fallback to mock mode for demo user testing
-        if (response.status === 404 || response.status >= 500) {
-          console.warn(`[ApiClient] Server returned status ${response.status} for ${endpoint}. Falling back to demo mode.`);
-          return await handleMockRequest(endpoint, options, this.token);
-        }
-        throw new Error(error.error || "API request failed");
-      }
-
-      return await response.json();
-    } catch (error: any) {
-      console.warn(`[ApiClient] Network fetch failed for ${endpoint}:`, error.message);
-      // Automatically fallback to client-side demo mode when backend server is not running or unreachable (e.g. Vercel deployment)
-      try {
-        const mockResult = await handleMockRequest(endpoint, options, this.token);
-        if (mockResult && mockResult.token) {
-          this.setToken(mockResult.token);
-        }
-        return mockResult;
-      } catch (mockError) {
-        console.error("Mock fallback failed:", mockError);
-        throw error;
-      }
+      body = (await response.json()) as ApiResponse<T>;
+    } catch {
+      body = { success: false, error: `HTTP ${response.status}` };
     }
+
+    if (!response.ok) {
+      const message = (body as { error?: string | { message?: string } }).error
+        ? typeof (body as { error?: unknown }).error === "string"
+          ? (body as { error: string }).error
+          : ((body as { error: { message?: string } }).error?.message ?? "Request failed")
+        : "Request failed";
+      throw new Error(message);
+    }
+
+    return body;
   }
 
   /**
-   * Send a multipart/form-data request (for file uploads).
-   * Do NOT set Content-Type — the browser sets it with the boundary.
+   * Multipart upload — do NOT set Content-Type, the browser sets it with boundary.
    */
-  async requestMultipart(endpoint, formData, method = "POST") {
+  async requestMultipart<T = unknown>(
+    endpoint: string,
+    formData: FormData,
+    method = "POST",
+  ): Promise<ApiResponse<T>> {
     const url = `${this.baseURL}${endpoint}`;
     const headers: Record<string, string> = {};
 
@@ -74,145 +142,131 @@ class ApiClient {
       headers.Authorization = `Bearer ${this.token}`;
     }
 
+    const response = await fetch(url, { method, headers, body: formData });
+
+    let body: ApiResponse<T>;
     try {
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        if (response.status === 404 || response.status >= 500) {
-          return await handleMockRequest(endpoint, { method }, this.token);
-        }
-        throw new Error(error.error || "API request failed");
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.warn(`[ApiClient] Upload fetch failed for ${endpoint}, using demo fallback.`);
-      return await handleMockRequest(endpoint, { method }, this.token);
+      body = (await response.json()) as ApiResponse<T>;
+    } catch {
+      body = { success: false, error: `HTTP ${response.status}` };
     }
+
+    if (!response.ok) {
+      throw new Error(
+        typeof (body as { error?: unknown }).error === "string"
+          ? (body as { error: string }).error
+          : "Upload failed",
+      );
+    }
+
+    return body;
   }
 
-  // Auth endpoints
+  // ── Auth endpoints ───────────────────────────────────────────────────────────
+
   auth = {
-    register: (data) =>
-      this.request("/auth/register", {
+    register: (data: Record<string, string>) =>
+      this.request<{ token: string; user: UserData }>("/auth/register", {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    login: (data) =>
-      this.request("/auth/login", {
+    login: (data: { phone: string; password: string }) =>
+      this.request<{ token: string; user: UserData }>("/auth/login", {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    loginAbha: (data) =>
-      this.request("/auth/login-abha", {
+    loginAbha: (data: { abhaId: string; password: string }) =>
+      this.request<{ token: string; user: UserData }>("/auth/login-abha", {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    /**
-     * Step 1 of OTP login: request OTP to be sent to the registered mobile.
-     * @param identifier 10-digit phone number OR 12-14 digit ABHA ID
-     */
     sendOtp: (identifier: string) =>
-      this.request("/auth/send-otp", {
+      this.request<{ expiresIn: number; maskedPhone?: string; devOtp?: string }>("/auth/send-otp", {
         method: "POST",
         body: JSON.stringify({ identifier }),
       }),
-    /**
-     * Step 2 of OTP login: verify OTP and receive JWT.
-     * @param phone 10-digit Indian phone number
-     * @param otp   6-digit OTP received via SMS
-     */
-    verifyOtp: (phone: string, otp: string) =>
-      this.request("/auth/verify-otp", {
+    verifyOtp: (identifier: string, otp: string) =>
+      this.request<{ token: string; user: UserData }>("/auth/verify-otp", {
         method: "POST",
-        body: JSON.stringify({ phone, otp }),
+        body: JSON.stringify({ identifier, otp }),
       }),
-    getProfile: () => this.request("/auth/profile", { method: "GET" }),
-    updateProfile: (data) =>
-      this.request("/auth/profile", {
+    getProfile: () => this.request<UserData>("/auth/profile", { method: "GET" }),
+    updateProfile: (data: Partial<UserData>) =>
+      this.request<UserData>("/auth/profile", {
         method: "PUT",
         body: JSON.stringify(data),
       }),
   };
 
-  // Health records endpoints
-  records = {
-    list: () => this.request("/records", { method: "GET" }),
+  // ── Health records endpoints ─────────────────────────────────────────────────
 
-    /**
-     * Create a record with optional file attachments.
-     * @param data  Record fields (recordType, title, description, etc.)
-     * @param files Optional array of File objects to attach.
-     */
-    create: (data, files?: File[]) => {
+  records = {
+    list: () =>
+      this.request<{
+        records: RecordData[];
+        pagination: { page: number; limit: number; total: number; pages: number };
+      }>("/records", { method: "GET" }),
+    create: (data: Partial<RecordData>, files?: File[]) => {
       if (files && files.length > 0) {
         const formData = new FormData();
-        // Append JSON fields
         Object.entries(data).forEach(([key, value]) => {
           if (value !== undefined && value !== null) {
             formData.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
           }
         });
-        // Append file attachments
         files.forEach((file) => formData.append("attachments", file));
-        return this.requestMultipart("/records", formData);
+        return this.requestMultipart<RecordData>("/records", formData);
       }
-
-      // No files — send as JSON
-      return this.request("/records", {
+      return this.request<RecordData>("/records", {
         method: "POST",
         body: JSON.stringify(data),
       });
     },
-
-    get: (id) => this.request(`/records/${id}`, { method: "GET" }),
-    update: (id, data) =>
-      this.request(`/records/${id}`, {
+    get: (id: string) => this.request<RecordData>(`/records/${id}`, { method: "GET" }),
+    update: (id: string, data: Partial<RecordData>) =>
+      this.request<RecordData>(`/records/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    delete: (id) => this.request(`/records/${id}`, { method: "DELETE" }),
-    share: (id, userId) =>
+    delete: (id: string) => this.request(`/records/${id}`, { method: "DELETE" }),
+    share: (id: string, userId: string) =>
       this.request(`/records/${id}/share`, {
         method: "POST",
         body: JSON.stringify({ userId }),
       }),
   };
 
-  // Appointments endpoints
+  // ── Appointments endpoints ────────────────────────────────────────────────────
+
   appointments = {
-    list: () => this.request("/appointments", { method: "GET" }),
-    create: (data) =>
-      this.request("/appointments", {
+    list: () => this.request<AppointmentData[]>("/appointments", { method: "GET" }),
+    create: (data: Partial<AppointmentData>) =>
+      this.request<AppointmentData>("/appointments", {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    get: (id) => this.request(`/appointments/${id}`, { method: "GET" }),
-    update: (id, data) =>
-      this.request(`/appointments/${id}`, {
+    get: (id: string) => this.request<AppointmentData>(`/appointments/${id}`, { method: "GET" }),
+    update: (id: string, data: Partial<AppointmentData>) =>
+      this.request<AppointmentData>(`/appointments/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    cancel: (id, reason) =>
-      this.request(`/appointments/${id}/cancel`, {
+    cancel: (id: string, reason?: string) =>
+      this.request<AppointmentData>(`/appointments/${id}/cancel`, {
         method: "POST",
         body: JSON.stringify({ reason }),
       }),
   };
 
-  // ABHA endpoints
+  // ── ABHA endpoints ───────────────────────────────────────────────────────────
+
   abha = {
-    verify: (abhaNumber) =>
+    verify: (abhaNumber: string) =>
       this.request("/abha/verify", {
         method: "POST",
         body: JSON.stringify({ abhaNumber }),
       }),
-    link: (abhaNumber) =>
+    link: (abhaNumber: string) =>
       this.request("/abha/link", {
         method: "POST",
         body: JSON.stringify({ abhaNumber }),
@@ -223,13 +277,14 @@ class ApiClient {
     getHealthRecords: () => this.request("/abha/health-records", { method: "GET" }),
   };
 
-  // Share / QR endpoints
+  // ── Share / QR endpoints ─────────────────────────────────────────────────────
+
   share = {
     generate: (data: { expiryHours?: number; label?: string; recordId?: string } = {}) =>
-      this.request("/share/generate", {
-        method: "POST",
-        body: JSON.stringify(data),
-      }),
+      this.request<{ token: string; shareUrl: string; expiresAt: string; label: string }>(
+        "/share/generate",
+        { method: "POST", body: JSON.stringify(data) },
+      ),
     listTokens: () => this.request("/share/my-tokens", { method: "GET" }),
     revoke: (tokenId: string) => this.request(`/share/${tokenId}`, { method: "DELETE" }),
     getPublicTimeline: (token: string) => this.request(`/share/public/${token}`, { method: "GET" }),

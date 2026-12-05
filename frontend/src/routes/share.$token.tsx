@@ -36,7 +36,7 @@ interface TimelineEntry {
 interface PatientInfo {
   name: string;
   gender?: string;
-  dateOfBirth?: string;
+  age?: number;
   abhaId?: string;
 }
 
@@ -84,6 +84,24 @@ function PublicTimelinePage() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  // Prevent search engines from indexing share pages and suppress Referer header
+  useEffect(() => {
+    const noindex = document.createElement("meta");
+    noindex.name = "robots";
+    noindex.content = "noindex,nofollow";
+    document.head.appendChild(noindex);
+
+    const noreferrer = document.createElement("meta");
+    noreferrer.name = "referrer";
+    noreferrer.content = "no-referrer";
+    document.head.appendChild(noreferrer);
+
+    return () => {
+      document.head.removeChild(noindex);
+      document.head.removeChild(noreferrer);
+    };
+  }, []);
+
   useEffect(() => {
     fetchTimeline();
   }, [token]);
@@ -92,7 +110,7 @@ function PublicTimelinePage() {
     try {
       setIsLoading(true);
       const result = await apiClient.share.getPublicTimeline(token);
-      setData(result.data);
+      setData(result.data as TimelineData);
     } catch (err: any) {
       setError(err.message || "This link has expired or is invalid.");
     } finally {
@@ -128,12 +146,8 @@ function PublicTimelinePage() {
     );
   }
 
-  const age = data.patient.dateOfBirth
-    ? Math.floor(
-        (Date.now() - new Date(data.patient.dateOfBirth).getTime()) /
-          (365.25 * 24 * 60 * 60 * 1000),
-      )
-    : null;
+  // age is computed server-side and returned directly in patient.age
+  const age = data.patient.age ?? null;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">

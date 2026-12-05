@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/components/auth-provider";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
-import { apiClient } from "@/lib/apiClient";
+import { apiClient, type RecordData, type AppointmentData } from "@/lib/apiClient";
 import {
   FileText,
   Calendar,
@@ -56,8 +56,8 @@ interface ABHAStatus {
 function DashboardPage() {
   const navigate = useNavigate();
   const { user, logout, isLoading: authLoading } = useAuth();
-  const [records, setRecords] = useState<HealthRecord[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [records, setRecords] = useState<RecordData[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentData[]>([]);
   const [abhaStatus, setAbhaStatus] = useState<ABHAStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"overview" | "records" | "appointments">("overview");
@@ -102,13 +102,13 @@ function DashboardPage() {
     try {
       setIsLoading(true);
       const [recordsRes, appointmentsRes, abhaRes] = await Promise.all([
-        apiClient.records.list().catch(() => ({ data: [] })),
-        apiClient.appointments.list().catch(() => ({ data: [] })),
+        apiClient.records.list().catch(() => ({ data: { records: [] as RecordData[], pagination: { page: 1, limit: 20, total: 0, pages: 0 } } })),
+        apiClient.appointments.list().catch(() => ({ data: [] as AppointmentData[] })),
         apiClient.abha.status().catch(() => null),
       ]);
-      setRecords(recordsRes.data || []);
-      setAppointments(appointmentsRes.data || []);
-      setAbhaStatus(abhaRes?.data || abhaRes);
+      setRecords(recordsRes.data?.records || []);
+      setAppointments((appointmentsRes.data as AppointmentData[]) || []);
+      setAbhaStatus((abhaRes?.data as ABHAStatus | undefined) || null);
     } catch (error) {
       console.error("Error loading data:", error);
     } finally {
@@ -301,8 +301,9 @@ function DashboardPage() {
                     try {
                       setIsLoading(true);
                       const result = await apiClient.abha.getHealthRecords();
-                      if (result.records && result.records.length > 0) {
-                        setRecords(result.records);
+                      const fetched = (result as { data?: { records?: RecordData[] } }).data?.records;
+                      if (fetched && fetched.length > 0) {
+                        setRecords(fetched);
                       }
                     } catch (error) {
                       console.error("Error fetching health records:", error);
@@ -434,7 +435,9 @@ function DashboardPage() {
                             {apt.status}
                           </span>
                         </div>
-                        {apt.doctor && <p className="text-sm text-body">Doctor: {apt.doctor}</p>}
+                        {typeof apt.doctorId === 'object' && apt.doctorId && (
+                          <p className="text-sm text-body">Doctor: {(apt.doctorId as { name?: string }).name}</p>
+                        )}
                       </div>
                       <div className="text-right">
                         <p className="font-semibold text-foreground">
@@ -563,7 +566,7 @@ function DashboardPage() {
                             payload.label = "Specific Record Share";
                           }
                           const result = await apiClient.share.generate(payload);
-                          setQrData(result.data);
+                          if (result.data) setQrData(result.data);
                         } catch (error: any) {
                           setQrError(
                             error?.message ||

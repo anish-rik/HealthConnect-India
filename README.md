@@ -1,296 +1,167 @@
-# HealthConnect India 🏥
+# HealthConnect India
 
-> **Empowering citizens with secure, accessible health records management and seamless ABDM/ABHA integration.**
+A personal project exploring what a secure, accessible health records platform could look like for India.
 
-HealthConnect India is a health records management platform built specifically for the Indian healthcare ecosystem. It bridges the digital divide with an **accessibility-first interface** designed for elderly and less-educated users, while integrating India's **Ayushman Bharat Digital Mission (ABDM)** and **Ayushman Bharat Health Account (ABHA)** standards.
+It started as a group project for the IDT Lab in my first semester — the initial prototype was built with the team (Neon Vector). After the semester ended I kept going, because healthcare is a space I genuinely want to build in. The codebase has since been substantially reworked: security holes patched, the architecture cleaned up, and the ABHA/ABDM integration taken further.
 
-A project by **Neon Vector** — IDT Lab.
-
----
-
-## 🌟 Key Features
-
-- **🔐 Unified Authentication** — Login with Phone Number + Password or a 14-digit ABHA ID
-- **🌐 ABDM V3 Integration** — Verify, link, and fetch official ABDM health records with a simulated sandbox client-credential model; consent requests (`PENDING`/`APPROVED`) and health document retrieval
-- **🩺 Interactive Health Timeline** — Chronological stream of Prescriptions, Lab Reports, Visit Summaries, Discharge Summaries, and Diagnostic Reports
-- **📤 QR Code Sharing** — Generate time-limited shareable links (1h / 6h / 24h / 72h) with embedded QR codes; public timeline view for scanning doctors
-- **📂 Document Upload** — Drag-and-drop file attachments (PDF, JPG, PNG) on record upload with multipart form parsing via Multer
-- **📅 Appointment Scheduler** — Book in-person, video, or phone consultations with a 30-minute time-slot picker
-- **👴 Accessibility-First UI** — Voice TTS button (Web Speech API) on the landing page; legible font scales; high-contrast touch targets; 7-language support
-- **🌍 Multi-language Landing Page** — English, Hindi, Kannada, Bengali, Tamil, Telugu, and Malayalam
-- **🔔 Real-time Updates** — Socket.io layer for appointment and record change notifications
-- **🛡️ Demo / Offline Mode** — Client-side mock API (`mockApi.ts`) powered by `patients.seed.json`; full app is testable even without a running backend
+It is still a learning project. ABDM runs against a sandbox mock, it has no real users, and it is not production-ready. But the goal is to understand the problem deeply enough to eventually build something that is.
 
 ---
 
-## 🛠️ Technology Stack
+## What it does
+
+- **Health records** — upload, store and browse a personal medical timeline (prescriptions, lab reports, visit summaries, discharge summaries, diagnostics) with file attachments
+- **ABHA/ABDM integration** — verify and link an Ayushman Bharat Health Account, initiate consent requests, and fetch linked records (simulated against ABDM sandbox)
+- **Three login methods** — phone + password, ABHA ID + password, SMS OTP
+- **QR sharing** — generate a time-limited shareable link with an embedded QR code; anyone with the link can view the patient's timeline without logging in
+- **Appointments** — book in-person, video, or phone consultations with time-slot selection
+- **Accessibility first** — the interface targets elderly users: large touch targets, voice TTS on the landing page, 7-language support (EN, HI, KN, BN, TA, TE, ML), high-contrast themes
+
+---
+
+## Stack
 
 | Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React 19, Vite 7, TypeScript, Tailwind CSS v4, `@tanstack/react-router` v1, `@tanstack/react-query` v5, Shadcn/ui, Lucide React, Recharts, `qrcode.react` |
-| **Backend** | Node.js, Express.js, Socket.io, MongoDB (Mongoose), Multer, Helmet, Morgan, `express-rate-limit`, `express-mongo-sanitize`, `compression` |
-| **Auth** | JWT (`jsonwebtoken`), bcrypt (`bcryptjs`) |
-| **Dev / Testing** | Jest, Supertest, Prettier, ESLint, Nodemon |
-| **Infrastructure** | MongoDB Atlas, Vercel (Frontend), Render (Backend), `mongodb-memory-server` (local fallback) |
+|---|---|
+| Frontend | React 19, Vite 7, TypeScript, Tailwind CSS v4, TanStack Router v1, TanStack Query v5, shadcn/ui |
+| Backend | Node.js, Express 4, MongoDB (Mongoose 7), Multer, Helmet, Morgan, express-rate-limit |
+| Auth | JWT (HS256), bcrypt — phone+password, ABHA ID, SMS OTP |
+| Deploy | Vercel (frontend) · Render (backend) · MongoDB Atlas |
 
 ---
 
-## 📁 Repository Structure
+## Running locally
 
-```
-HealthConnect-India/
-├── backend/
-│   ├── src/
-│   │   ├── config/
-│   │   │   └── database.js          # MongoDB connection + auto-seed logic
-│   │   ├── controllers/
-│   │   │   ├── authController.js    # register, login, loginAbha, getProfile, updateProfile
-│   │   │   ├── appointmentsController.js
-│   │   │   ├── recordsController.js
-│   │   │   └── shareController.js   # QR token generate/list/revoke + public timeline
-│   │   ├── middleware/
-│   │   │   ├── auth.js              # JWT authentication middleware
-│   │   │   ├── errorHandler.js      # Global error + 404 handlers
-│   │   │   ├── upload.js            # Multer config for file attachments
-│   │   │   └── validators.js        # express-validator schemas
-│   │   ├── models/
-│   │   │   ├── User.js              # Mongoose schema (ABHA fields, language, role)
-│   │   │   ├── HealthRecord.js      # Records with medicines, labTests, attachments
-│   │   │   ├── Appointment.js       # Appointments with timeSlot, consultationType
-│   │   │   └── ShareToken.js        # Time-limited share tokens with accessCount
-│   │   ├── routes/
-│   │   │   ├── authRoutes.js
-│   │   │   ├── recordsRoutes.js
-│   │   │   ├── appointmentsRoutes.js
-│   │   │   ├── abhaRoutes.js
-│   │   │   └── shareRoutes.js
-│   │   ├── services/
-│   │   │   └── abdmService.js       # ABDM V3 client (real + mock fallback)
-│   │   ├── utils/
-│   │   │   └── helpers.js           # Response helpers, token generation
-│   │   └── server.js                # Express + Socket.io entrypoint
-│   ├── create_demo.js               # One-shot script: seed Rajesh Kumar demo data
-│   ├── patients.seed.json           # (root-level) Seed file with 3 Indian patient profiles
-│   └── package.json
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── auth-provider.tsx    # AuthContext: user, login, logout, updateProfile
-│   │   │   ├── logo.tsx             # AppIcon / Logo components
-│   │   │   ├── theme-provider.tsx   # Dark/light theme context
-│   │   │   ├── theme-toggle.tsx     # Theme switcher button
-│   │   │   ├── voice-button.tsx     # Web Speech API TTS button
-│   │   │   └── ui/                  # Shadcn/ui component library
-│   │   ├── hooks/
-│   │   │   └── use-mobile.tsx       # Responsive breakpoint hook
-│   │   ├── lib/
-│   │   │   ├── apiClient.ts         # Fetch wrapper with mock fallback
-│   │   │   ├── mockApi.ts           # Full client-side demo mode
-│   │   │   ├── patients.seed.json   # Demo patient data (3 profiles)
-│   │   │   ├── translations.ts      # 7-language string dictionaries
-│   │   │   └── utils.ts             # cn() and other helpers
-│   │   ├── routes/
-│   │   │   ├── index.tsx            # Landing page (multi-language)
-│   │   │   ├── login.tsx            # Phone / ABHA login
-│   │   │   ├── register.tsx         # Registration
-│   │   │   ├── dashboard.tsx        # Main app: overview / records / appointments
-│   │   │   ├── abha-link.tsx        # ABHA verify → link → consent → fetch
-│   │   │   ├── profile.tsx          # Edit profile
-│   │   │   ├── share.$token.tsx     # Public QR timeline viewer
-│   │   │   ├── records/
-│   │   │   │   └── upload.tsx       # Upload health record with file attachment
-│   │   │   └── appointments/
-│   │   │       └── book.tsx         # Book appointment form
-│   │   ├── router.tsx               # TanStack Router setup
-│   │   ├── routeTree.gen.ts         # Auto-generated route tree
-│   │   ├── main.tsx                 # React entry point
-│   │   └── styles.css               # Tailwind CSS v4 global styles
-│   ├── public/
-│   │   └── images/                  # logo-dark, logo-light, icon-dark, icon-light
-│   ├── index.html
-│   └── package.json
-│
-├── patients.seed.json               # Root-level seed for 3 Indian patient profiles
-├── render.yaml                      # Render.com backend deployment config
-├── project_status.md                # Current project status
-└── GEMINI.md                        # Development guidelines and conventions
-```
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js v18+
-- MongoDB (local, Atlas URI, or use the zero-config **in-memory fallback**)
-
-### 1. Clone the Repo
-
-```bash
-git clone https://github.com/anish-rik/HealthConnect-India.git
-cd HealthConnect-India
-```
-
-### 2. Backend Setup
+### Backend
 
 ```bash
 cd backend
 npm install
 cp .env.example .env
-# Edit .env — set MONGODB_URI if you have Atlas; otherwise leave it and the in-memory fallback kicks in
-npm run dev
+# Set MONGODB_URI to your Atlas URI or a local MongoDB
+# JWT_SECRET must be at least 32 characters
+npm run dev        # nodemon, port 5001
 ```
 
-The server starts on **http://localhost:5001**. On first run with an empty database, it automatically seeds demo patient profiles from `patients.seed.json`.
+Seed demo data (development only):
 
-### 3. Frontend Setup
+```bash
+npm run seed               # creates demo accounts if they don't exist
+npm run seed -- --reset    # drops and recreates demo data
+```
 
-Open a new terminal:
+Passwords are printed once to the terminal. Set `SEED_PASSWORD` in `.env` to use a fixed value instead.
+
+### Frontend
 
 ```bash
 cd frontend
 npm install
-# .env.local already sets VITE_API_URL=http://localhost:5001/api
-npm run dev
+cp .env.example .env.local
+# Set VITE_API_URL=http://localhost:5001/api
+npm run dev        # Vite, port 5173
 ```
 
-The app opens at **http://localhost:5173**.
+---
 
-> **No backend?** The frontend's mock mode activates automatically on network failure, so you can test the full UI even without a running backend.
+## Environment variables
+
+### Backend (`backend/.env`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `MONGODB_URI` | ✅ | MongoDB connection string |
+| `JWT_SECRET` | ✅ | Minimum 32 characters |
+| `FRONTEND_URL` | ✅ | Vercel URL for CORS (comma-separate multiple origins) |
+| `NODE_ENV` | ✅ | `development` or `production` |
+| `JWT_EXPIRY` | — | Token lifetime, default `1d` |
+| `FAST2SMS_API_KEY` | — | Real SMS OTPs via Fast2SMS |
+| `TWILIO_ACCOUNT_SID` | — | Fallback SMS via Twilio |
+| `TWILIO_AUTH_TOKEN` | — | Twilio auth token |
+| `TWILIO_PHONE_NUMBER` | — | Twilio sender number |
+| `ABHA_CLIENT_ID` | — | ABDM sandbox credentials |
+| `ABHA_CLIENT_SECRET` | — | ABDM sandbox credentials |
+| `USE_MEMORY_DB` | — | `true` to allow in-memory DB fallback in development |
+| `SEED_PASSWORD` | — | Fixed password for seeded demo accounts |
+
+### Frontend (`frontend/.env.local`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `VITE_API_URL` | ✅ in prod | Backend API base URL |
+| `VITE_DEMO_MODE` | — | `true` to enable offline demo mode (shows a banner) |
 
 ---
 
-## 🧑‍⚕️ Test Accounts
+## API routes
 
-### From `patients.seed.json` (auto-seeded on startup)
+All routes are prefixed `/api`.
 
-| Patient | Phone | ABHA ID | Password | Profile |
-|---|---|---|---|---|
-| Suresh Rao | `+91-9800000001` | `412356789012` | `Password123!` | Diabetes & Cardiology |
-| Meena Sharma | `+91-9900000022` | `418733442211` | `Password123!` | Orthopedics |
-| Rahul Verma | `+91-9700000033` | `415599883300` | `Password123!` | Pulmonology |
-
-### From `create_demo.js` (run manually)
-
-```bash
-cd backend
-node create_demo.js
-```
-
-| Patient | Email | Phone | ABHA ID | Password |
-|---|---|---|---|---|
-| Rajesh Kumar | `demo@healthconnect.in` | `9999999999` | `91-7825-6034-9180` | `Password123!` |
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/auth/register` | — | Register |
+| `POST` | `/auth/login` | — | Phone + password |
+| `POST` | `/auth/login-abha` | — | ABHA ID + password |
+| `POST` | `/auth/send-otp` | — | Send OTP to registered phone |
+| `POST` | `/auth/verify-otp` | — | Verify OTP, receive JWT |
+| `GET` | `/auth/profile` | JWT | Get profile |
+| `PUT` | `/auth/profile` | JWT | Update profile |
+| `GET` | `/records` | JWT | List records (paginated) |
+| `POST` | `/records` | JWT | Create record (multipart for file attachments) |
+| `GET` | `/records/:id` | JWT | Get record |
+| `PUT` | `/records/:id` | JWT | Update record |
+| `DELETE` | `/records/:id` | JWT | Delete record |
+| `GET` | `/records/:id/attachments/:filename` | JWT | Download attachment |
+| `POST` | `/records/:id/share` | JWT | Share record with another user (view only) |
+| `GET` | `/appointments` | JWT | List appointments |
+| `POST` | `/appointments` | JWT | Book appointment |
+| `PUT` | `/appointments/:id` | JWT | Update appointment |
+| `POST` | `/appointments/:id/cancel` | JWT | Cancel appointment |
+| `POST` | `/abha/verify` | JWT | Verify ABHA number (simulated) |
+| `POST` | `/abha/link` | JWT | Link ABHA to account (simulated) |
+| `GET` | `/abha/status` | JWT | ABHA linkage and consent status |
+| `POST` | `/share/generate` | JWT | Create time-limited QR share token |
+| `GET` | `/share/my-tokens` | JWT | List active share tokens |
+| `DELETE` | `/share/:tokenId` | JWT | Revoke share token |
+| `GET` | `/share/public/:token` | — | Public patient timeline (no auth) |
+| `GET` | `/health` | — | Health check (DB state, ABDM mode) |
 
 ---
 
-## 📡 REST API Reference
-
-All routes are prefixed with `/api`.
-
-### Authentication (`/api/auth`)
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| `POST` | `/register` | — | Register with name, email, phone, password |
-| `POST` | `/login` | — | Login with phone + password |
-| `POST` | `/login-abha` | — | Login with 14-digit ABHA ID + password |
-| `GET` | `/profile` | JWT | Get current user profile |
-| `PUT` | `/profile` | JWT | Update name, phone, DOB, gender, address, language |
-
-### Health Records (`/api/records`)
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| `GET` | `/` | JWT | List all records for authenticated user |
-| `POST` | `/` | JWT | Create record; accepts `multipart/form-data` for file uploads |
-| `GET` | `/:id` | JWT | Get single record |
-| `PUT` | `/:id` | JWT | Update record |
-| `DELETE` | `/:id` | JWT | Delete record |
-
-### Appointments (`/api/appointments`)
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| `GET` | `/` | JWT | List all appointments |
-| `POST` | `/` | JWT | Book appointment (doctorId, date, timeSlot, consultationType, reason) |
-| `GET` | `/:id` | JWT | Get appointment details |
-| `PUT` | `/:id` | JWT | Update appointment |
-| `POST` | `/:id/cancel` | JWT | Cancel with reason |
-
-### ABHA / ABDM (`/api/abha`)
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| `POST` | `/verify` | JWT | Verify a 14-digit ABHA number (mock fallback when no credentials) |
-| `POST` | `/link` | JWT | Link verified ABHA number to user account |
-| `GET` | `/status` | JWT | Get ABHA linkage and consent status |
-| `POST` | `/consent-request` | JWT | Initiate ABDM consent request |
-| `GET` | `/consent-status` | JWT | Check consent status (PENDING / APPROVED / etc.) |
-| `GET` | `/health-records` | JWT | Fetch ABDM-linked records once consent is approved |
-
-### Share / QR (`/api/share`)
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| `POST` | `/generate` | JWT | Create a time-limited share token (expiryHours, optional recordId) |
-| `GET` | `/my-tokens` | JWT | List active (unexpired) share tokens |
-| `DELETE` | `/:tokenId` | JWT | Revoke a share token |
-| `GET` | `/public/:token` | — | Public patient timeline (no auth required) |
-
----
-
-## 🔧 Development Scripts
+## Scripts
 
 ```bash
 # Backend
-cd backend
-npm run dev       # Start with nodemon (hot reload)
-npm start         # Production start
-npm run lint      # ESLint
-npm run format    # Prettier
-npm test          # Jest (watch mode)
+npm run dev        # nodemon
+npm start          # production
+npm test           # Jest
+npm run lint       # ESLint
+npm run seed       # seed demo data (development only)
 
 # Frontend
-cd frontend
-npm run dev       # Vite dev server
-npm run build     # Production build
-npm run preview   # Preview production build
-npm run lint      # ESLint
-npm run format    # Prettier
+npm run dev        # Vite dev server
+npm run build      # production build
+npm run typecheck  # tsc --noEmit
+npm run lint       # ESLint
 ```
 
 ---
 
-## 🌐 Deployment
+## Deployment
 
-- **Frontend**: Vercel — configured via `.vercel/project.json` and `vercel.json` at the repo root. Set `VITE_API_URL` to your Render backend URL in Vercel environment variables.
-- **Backend**: Render — configured via `render.yaml`. Set `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, and optionally `ABHA_CLIENT_ID` / `ABHA_CLIENT_SECRET` in Render env vars.
+**Backend → Render:** configured via `render.yaml`. Set `MONGODB_URI`, `JWT_SECRET`, and `FRONTEND_URL` in the Render dashboard. See `docs/OWNER-ACTIONS.md` for the full checklist.
 
-### Key Environment Variables
-
-**Backend (`.env`)**
-
-```env
-PORT=5001
-MONGODB_URI=mongodb+srv://...
-JWT_SECRET=your_secret_here
-FRONTEND_URL=https://your-vercel-app.vercel.app
-ABHA_CLIENT_ID=          # Optional — enables real ABDM calls
-ABHA_CLIENT_SECRET=      # Optional — falls back to mock mode if absent
-ABDM_BASE_URL=https://dev.abdm.gov.in/api/hiecm/gateway/v3
-ABDM_CM_ID=sbx
-```
-
-**Frontend (`.env.local`)**
-
-```env
-VITE_API_URL=http://localhost:5001/api
-```
+**Frontend → Vercel:** set `VITE_API_URL` to the Render backend URL in Vercel environment variables.
 
 ---
 
-## ⚠️ Disclaimer
+## What is simulated
 
-This is a **college IDT lab research project** by Neon Vector. HealthConnect India is not a registered medical service. It does not independently store clinical data. ABDM integration is implemented against the sandbox environment.
+- **ABDM/ABHA:** verification, linking, and consent flows use a local mock. No real ABDM API calls are made unless `ABHA_CLIENT_ID` and `ABHA_CLIENT_SECRET` are set.
+- **SMS OTP:** without `FAST2SMS_API_KEY` or Twilio credentials, OTPs are printed to the server console in development and never sent to the client in production.
+
+---
+
+## Honest limitations
+
+This is a learning project, not a product. A real deployment targeting Indian users would need cloud file storage (Render's free disk is ephemeral), httpOnly cookies instead of localStorage tokens, real ABDM OTP-based linking, and compliance with the DPDP Act 2023. Those are tracked in `docs/TODO-later.md`.

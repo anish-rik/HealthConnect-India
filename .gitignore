@@ -7,13 +7,15 @@
 node_modules/
 package-lock.json
 
-# IDE
+# IDE and tool configs (editor-local, not project config)
 .vscode/
 .idea/
 *.swp
 *.swo
 *.swn
 .DS_Store
+.antigravitycli/
+.cursor/
 
 # Build outputs
 dist/

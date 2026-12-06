@@ -8,7 +8,7 @@ const {
   completeAppointment,
 } = require('../controllers/appointmentsController');
 const { authenticateToken } = require('../middleware/auth');
-const { validateCreateAppointment, validateMongoId } = require('../middleware/validators');
+const { validateCreateAppointment, validateUpdateAppointment, validateMongoId } = require('../middleware/validators');
 
 const router = express.Router();
 
@@ -21,7 +21,7 @@ router.post('/', validateCreateAppointment, createAppointment);
 
 // Get and update
 router.get('/:id', validateMongoId, getAppointment);
-router.put('/:id', validateMongoId, updateAppointment);
+router.put('/:id', validateMongoId, validateUpdateAppointment, updateAppointment);
 
 // Cancel and complete
 router.post('/:id/cancel', validateMongoId, cancelAppointment);

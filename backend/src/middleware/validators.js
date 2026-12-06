@@ -19,7 +19,7 @@ const handleValidationErrors = (req, res, next) => {
   next();
 };
 
-// ── Auth Validators ──────────────────────────────────────────────────────────
+// --- Auth Validators ---
 
 const validateRegister = [
   body('name')
@@ -69,8 +69,35 @@ const validateAbhaLogin = [
   handleValidationErrors,
 ];
 
+// --- Profile Validator ---
+// phone change requires OTP re-verification — see docs/TODO-later.md
+const validateProfileUpdate = [
+  body('name')
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Name must be 2-100 characters'),
+  body('dateOfBirth')
+    .optional()
+    .isISO8601()
+    .withMessage('dateOfBirth must be a valid ISO date'),
+  body('gender')
+    .optional()
+    .isIn(['male', 'female', 'other'])
+    .withMessage('gender must be male, female, or other'),
+  body('address')
+    .optional()
+    .trim()
+    .isLength({ max: 300 })
+    .withMessage('address must be under 300 characters'),
+  body('language')
+    .optional()
+    .isIn(['en', 'hi', 'kn', 'bn', 'ta', 'te', 'ml'])
+    .withMessage('Invalid language code'),
+  handleValidationErrors,
+];
 
-// ── Records Validators ──────────────────────────────────────────────────────
+// --- Records Validators ---
 
 const validateCreateRecord = [
   body('recordType')
@@ -98,7 +125,48 @@ const validateCreateRecord = [
   handleValidationErrors,
 ];
 
-// ── Appointment Validators ───────────────────────────────────────────────────
+// recordType cannot be changed after creation; all other fields are optional
+const validateUpdateRecord = [
+  body('title')
+    .optional()
+    .trim()
+    .isLength({ min: 1, max: 200 })
+    .withMessage('Title must be 1-200 characters'),
+  body('description')
+    .optional()
+    .trim()
+    .isLength({ max: 2000 })
+    .withMessage('Description must be under 2000 characters'),
+  body('doctor')
+    .optional()
+    .isObject()
+    .withMessage('doctor must be an object'),
+  body('date')
+    .optional()
+    .isISO8601()
+    .withMessage('date must be a valid ISO date'),
+  body('diagnosis')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('diagnosis must be under 500 characters'),
+  body('treatmentPlan')
+    .optional()
+    .trim()
+    .isLength({ max: 2000 })
+    .withMessage('treatmentPlan must be under 2000 characters'),
+  body('medicines')
+    .optional()
+    .isArray()
+    .withMessage('medicines must be an array'),
+  body('labTests')
+    .optional()
+    .isArray()
+    .withMessage('labTests must be an array'),
+  handleValidationErrors,
+];
+
+// --- Appointment Validators ---
 
 const validateCreateAppointment = [
   body('doctorId')
@@ -128,7 +196,61 @@ const validateCreateAppointment = [
   handleValidationErrors,
 ];
 
-// ── ABHA Validators ─────────────────────────────────────────────────────────
+const validateUpdateAppointment = [
+  body('appointmentDate')
+    .optional()
+    .isISO8601()
+    .withMessage('appointmentDate must be a valid ISO date')
+    .custom((value) => {
+      const grace = new Date(Date.now() - 15 * 60 * 1000);
+      if (new Date(value) < grace) {
+        throw new Error('appointmentDate must be in the future');
+      }
+      return true;
+    }),
+  body('timeSlot')
+    .optional()
+    .isObject()
+    .withMessage('timeSlot must be an object'),
+  body('timeSlot.startTime')
+    .optional()
+    .matches(/^\d{2}:\d{2}$/)
+    .withMessage('startTime must be HH:MM format'),
+  body('timeSlot.endTime')
+    .optional()
+    .matches(/^\d{2}:\d{2}$/)
+    .withMessage('endTime must be HH:MM format'),
+  body('consultationType')
+    .optional()
+    .isIn(['in-person', 'video', 'phone'])
+    .withMessage('Invalid consultation type'),
+  body('consultationLink')
+    .optional()
+    .isURL()
+    .withMessage('consultationLink must be a valid URL'),
+  handleValidationErrors,
+];
+
+// --- Share Validators ---
+
+const validateShareGenerate = [
+  body('expiryHours')
+    .optional()
+    .isInt({ min: 1, max: 168 })
+    .withMessage('expiryHours must be an integer between 1 and 168'),
+  body('recordId')
+    .optional()
+    .isMongoId()
+    .withMessage('recordId must be a valid Mongo ID'),
+  body('label')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('label must be under 100 characters'),
+  handleValidationErrors,
+];
+
+// --- ABHA Validators ---
 
 const validateAbhaNumber = [
   body('abhaNumber')
@@ -139,7 +261,7 @@ const validateAbhaNumber = [
   handleValidationErrors,
 ];
 
-// ── OTP Validators ───────────────────────────────────────────────────────────
+// --- OTP Validators ---
 
 const validateSendOtp = [
   body('identifier')
@@ -167,7 +289,7 @@ const validateVerifyOtp = [
   handleValidationErrors,
 ];
 
-// ── Param Validators ────────────────────────────────────────────────────────
+// --- Param Validators ---
 
 const validateMongoId = [
   param('id').isMongoId().withMessage('Invalid ID format'),
@@ -179,10 +301,14 @@ module.exports = {
   validateRegister,
   validateLogin,
   validateAbhaLogin,
+  validateProfileUpdate,
   validateSendOtp,
   validateVerifyOtp,
   validateCreateRecord,
+  validateUpdateRecord,
   validateCreateAppointment,
+  validateUpdateAppointment,
+  validateShareGenerate,
   validateAbhaNumber,
   validateMongoId,
 };

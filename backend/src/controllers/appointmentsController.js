@@ -1,4 +1,5 @@
 const Appointment = require('../models/Appointment');
+const User = require('../models/User');
 const { sendErrorResponse, sendSuccessResponse } = require('../utils/helpers');
 
 const listAppointments = async (req, res) => {
@@ -34,6 +35,29 @@ const createAppointment = async (req, res) => {
         400,
         'Doctor ID, appointment date, and time slot are required'
       );
+    }
+
+    // Verify doctorId belongs to a user with role 'doctor'
+    const doctor = await User.findById(doctorId).select('_id role');
+    if (!doctor || doctor.role !== 'doctor') {
+      return sendErrorResponse(res, 404, 'Doctor not found');
+    }
+
+    // Reject appointment dates in the past (15-minute grace window)
+    const grace = new Date(Date.now() - 15 * 60 * 1000);
+    if (new Date(appointmentDate) < grace) {
+      return sendErrorResponse(res, 400, 'Appointment date must be in the future');
+    }
+
+    // Check for double-booking: same doctor, same date, same start time
+    const conflict = await Appointment.findOne({
+      doctorId,
+      appointmentDate: new Date(appointmentDate),
+      'timeSlot.startTime': timeSlot.startTime,
+      status: 'scheduled',
+    });
+    if (conflict) {
+      return sendErrorResponse(res, 409, 'Time slot already booked');
     }
 
     const appointment = new Appointment({

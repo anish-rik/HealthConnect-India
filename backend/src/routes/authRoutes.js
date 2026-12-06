@@ -2,7 +2,14 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { register, login, loginAbha, getProfile, updateProfile, sendOtpController, verifyOtpLogin } = require('../controllers/authController');
 const { authenticateToken } = require('../middleware/auth');
-const { validateRegister, validateLogin, validateAbhaLogin, validateSendOtp, validateVerifyOtp } = require('../middleware/validators');
+const {
+  validateRegister,
+  validateLogin,
+  validateAbhaLogin,
+  validateSendOtp,
+  validateVerifyOtp,
+  validateProfileUpdate,
+} = require('../middleware/validators');
 
 const router = express.Router();
 
@@ -41,6 +48,6 @@ router.post('/verify-otp', authLimiter, validateVerifyOtp, verifyOtpLogin);
 
 // Protected routes
 router.get('/profile', authenticateToken, getProfile);
-router.put('/profile', authenticateToken, updateProfile);
+router.put('/profile', authenticateToken, validateProfileUpdate, updateProfile);
 
 module.exports = router;

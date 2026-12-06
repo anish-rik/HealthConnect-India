@@ -7,6 +7,7 @@ const {
   getPublicTimeline,
 } = require('../controllers/shareController');
 const { authenticateToken } = require('../middleware/auth');
+const { validateShareGenerate } = require('../middleware/validators');
 
 const router = express.Router();
 
@@ -19,11 +20,11 @@ const publicShareLimiter = rateLimit({
   message: { success: false, error: 'Too many requests, please slow down' },
 });
 
-// ── Public route (no auth) ──────────────────────────────────────────────────
+// --- Public route (no auth) ---
 router.get('/public/:token', publicShareLimiter, getPublicTimeline);
 
-// ── Authenticated routes ────────────────────────────────────────────────────
-router.post('/generate', authenticateToken, generateShareToken);
+// --- Authenticated routes ---
+router.post('/generate', authenticateToken, validateShareGenerate, generateShareToken);
 router.get('/my-tokens', authenticateToken, listMyTokens);
 router.delete('/:tokenId', authenticateToken, revokeShareToken);
 

@@ -11,5 +11,13 @@
   "rules": {
     "no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
     "no-console": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/__tests__/**/*.test.js"],
+      "env": {
+        "jest": true
+      }
+    }
+  ]
 }
